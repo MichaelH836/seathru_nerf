@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import pytest
 import torch
 
@@ -7,7 +9,11 @@ from nerfstudio.model_components.ray_samplers import ProposalNetworkSampler
 
 from seathru.seathru_model import SeathruModel, SeathruModelConfig
 from seathru.seathru_field import SeathruField
-from seathru.seathru_config import seathru_method_lite_cpu
+from seathru.seathru_config import (
+    seathru_method,
+    seathru_method_cpu,
+    seathru_method_lite_cpu,
+)
 
 
 class TestSeathruModel:
@@ -83,6 +89,59 @@ class TestSeathruModel:
         outputs = model.get_outputs(ray_bundle)
 
         assert outputs["rgb"].shape == torch.Size([3, 3])
+        assert torch.isfinite(outputs["rgb"]).all()
+
+    def test_cpu_method_configuration(self):
+        config = seathru_method_cpu.config
+        manager = config.pipeline.datamanager
+        model_config = config.pipeline.model
+
+        assert config.method_name == "seathru-nerf-cpu"
+        assert config.machine.device_type == "cpu"
+        assert config.mixed_precision is False
+        assert manager.train_num_rays_per_batch == 128
+        assert manager.eval_num_rays_per_batch == 256
+        assert manager.images_on_gpu is False
+        assert manager.camera_res_scale_factor == 0.5
+        if hasattr(manager, "cache_images_type"):
+            assert manager.cache_images_type == "uint8"
+        assert model_config.num_nerf_samples_per_ray == 24
+        assert model_config.num_proposal_samples_per_ray == (64, 32)
+        assert model_config.num_levels == 12
+        assert model_config.max_res == 1024
+        assert model_config.log2_hashmap_size == 16
+        assert model_config.hidden_dim == 32
+        assert model_config.hidden_dim_medium == 32
+        assert model_config.bottleneck_dim == 16
+        assert model_config.eval_num_rays_per_chunk == 256
+        assert seathru_method.config.method_name == "seathru-nerf"
+        assert seathru_method.config.mixed_precision is True
+        assert seathru_method.config.pipeline.model.num_nerf_samples_per_ray == 64
+        assert seathru_method_lite_cpu.config.mixed_precision is False
+        assert seathru_method_lite_cpu.config.method_name == "seathru-nerf-lite-cpu"
+
+    @pytest.mark.parametrize("final_samples", (16, 24, 32))
+    @pytest.mark.parametrize("proposal_iterations", (1, 2))
+    def test_cpu_sampling_variants(
+        self, ray_bundle, final_samples, proposal_iterations
+    ):
+        config = deepcopy(seathru_method_cpu.config.pipeline.model)
+        config.num_nerf_samples_per_ray = final_samples
+        config.num_proposal_iterations = proposal_iterations
+        if proposal_iterations == 1:
+            config.num_proposal_samples_per_ray = (64,)
+            config.proposal_net_args_list = config.proposal_net_args_list[:1]
+
+        model = SeathruModel(
+            config=config,
+            scene_box=SceneBox(torch.Tensor([[-1, -1, -1], [1, 1, 1]])),
+            num_train_data=1,
+        )
+
+        outputs = model.get_outputs(ray_bundle)
+
+        assert outputs["weights"].shape == torch.Size([3, final_samples, 1])
+        assert len(model.proposal_networks) == proposal_iterations
         assert torch.isfinite(outputs["rgb"]).all()
 
     def test_get_param_groups(self, model):

@@ -71,6 +71,10 @@ class SeathruModelConfig(ModelConfig):
     """Dimension of hidden layers for medium MLP."""
     implementation: Literal["torch"] = "torch"
     """PyTorch implementation of the encoding and MLPs."""
+    position_encoding_type: Literal["hash", "nerf"] = "hash"
+    """Position encoding used by the object field."""
+    nerf_encoding_levels: int = 6
+    """Number of frequency levels for the optional native NeRF encoding."""
     use_viewing_dir_obj_rgb: bool = False
     """Whether to use viewing direction in object rgb MLP."""
     object_density_bias: float = 0.0
@@ -183,6 +187,8 @@ class SeathruModel(Model):
             hidden_dim_medium=self.config.hidden_dim_medium,
             spatial_distortion=scene_contraction,
             implementation=self.config.implementation,
+            position_encoding_type=self.config.position_encoding_type,
+            nerf_encoding_levels=self.config.nerf_encoding_levels,
             use_viewing_dir_obj_rgb=self.config.use_viewing_dir_obj_rgb,
             object_density_bias=self.config.object_density_bias,
             medium_density_bias=self.config.medium_density_bias,

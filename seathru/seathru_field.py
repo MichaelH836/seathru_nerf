@@ -1,8 +1,9 @@
-import torch
-from torch import nn
-from torch import Tensor
-
+from math import pi
 from typing import Dict, Literal, Optional, Tuple
+
+import torch
+from torch import Tensor, nn
+
 from nerfstudio.cameras.rays import RaySamples
 from nerfstudio.fields.base_field import Field, get_normalized_directions
 from nerfstudio.field_components.field_heads import FieldHeadNames
@@ -13,6 +14,26 @@ from nerfstudio.field_components.encodings import HashEncoding, SHEncoding
 from nerfstudio.field_components.spatial_distortions import SpatialDistortion
 
 from seathru.seathru_fieldheadnames import SeathruHeadNames
+
+
+class NeRFEncoding(nn.Module):
+    """Native PyTorch sinusoidal encoding for 3D positions."""
+
+    def __init__(self, num_frequencies: int = 6) -> None:
+        super().__init__()
+        self.register_buffer(
+            "frequencies", 2.0 ** torch.arange(num_frequencies, dtype=torch.float32)
+        )
+
+    def get_out_dim(self) -> int:
+        """Return the encoded feature dimension for 3D inputs."""
+        return int(self.frequencies.numel()) * 3 * 2
+
+    def forward(self, inputs: Tensor) -> Tensor:
+        phases = inputs.unsqueeze(-2) * self.frequencies.to(inputs)[:, None] * pi
+        encoded = torch.cat((torch.sin(phases), torch.cos(phases)), dim=-1)
+        return encoded.flatten(start_dim=-2)
+
 
 class SeathruField(Field):
     """Field for Seathru-NeRF. Default configuration is the big model.
@@ -58,6 +79,8 @@ class SeathruField(Field):
         hidden_dim_medium: int = 128,
         spatial_distortion: Optional[SpatialDistortion] = None,
         implementation: Literal["torch"] = "torch",
+        position_encoding_type: Literal["hash", "nerf"] = "hash",
+        nerf_encoding_levels: int = 6,
         use_viewing_dir_obj_rgb: bool = False,
         object_density_bias: float = 0.0,
         medium_density_bias: float = 0.0,
@@ -79,20 +102,30 @@ class SeathruField(Field):
         self.colour_activation = nn.Sigmoid()
         self.sigma_activation = nn.Softplus()
 
-        # ------------------------Object network------------------------
-        # Position encoding with trainable hash map
-        self.hash_map = HashEncoding(
-            num_levels=num_levels,
-            min_res=min_res,
-            max_res=max_res,
-            log2_hashmap_size=log2_hashmap_size,
-            features_per_level=features_per_level,
-            implementation=implementation,
-        )
+        if position_encoding_type == "hash":
+            hash_encoding = HashEncoding(
+                num_levels=num_levels,
+                min_res=min_res,
+                max_res=max_res,
+                log2_hashmap_size=log2_hashmap_size,
+                features_per_level=features_per_level,
+                implementation=implementation,
+            )
+            self.hash_map: Optional[HashEncoding] = hash_encoding
+            self.position_encoding: nn.Module = hash_encoding
+            position_encoding_dim = hash_encoding.get_out_dim()
+        elif position_encoding_type == "nerf":
+            self.hash_map = None
+            nerf_encoding = NeRFEncoding(nerf_encoding_levels)
+            self.position_encoding = nerf_encoding
+            position_encoding_dim = nerf_encoding.get_out_dim()
+        else:
+            raise ValueError(f"Unknown position encoding: {position_encoding_type}")
 
+        # ------------------------Object network------------------------
         # Slim mlp for object
         self.object_mlp_base_mlp = MLP(
-            in_dim=self.hash_map.get_out_dim(),
+            in_dim=position_encoding_dim,
             num_layers=num_layers,
             layer_width=hidden_dim,
             out_dim=1 + self.bottleneck_dim,
@@ -103,7 +136,7 @@ class SeathruField(Field):
 
         # Object mlp_base
         self.object_mlp_base = torch.nn.Sequential(
-            self.hash_map, self.object_mlp_base_mlp
+            self.position_encoding, self.object_mlp_base_mlp
         )
 
         # Object colour MLP
@@ -197,12 +230,11 @@ class SeathruField(Field):
 
         # Encode directions
         directions = get_normalized_directions(ray_samples.frustums.directions)
-        directions_flat = directions.view(-1, 3)
-        directions_encoded = self.direction_encoding(directions_flat)
-
         outputs_shape = ray_samples.frustums.directions.shape[:-1]
 
         if self.use_viewing_dir_obj_rgb:
+            directions_flat = directions.view(-1, 3)
+            directions_encoded = self.direction_encoding(directions_flat)
             h_object = torch.cat(
                 [directions_encoded, density_embedding.view(-1, self.bottleneck_dim)],
                 dim=-1,
@@ -215,7 +247,19 @@ class SeathruField(Field):
         outputs[FieldHeadNames.RGB] = rgb_object
 
         # Medium MLP forward pass
-        medium_base_out = self.medium_mlp(directions_encoded)
+        # Directions are constant across samples on each ray, so evaluate the
+        # medium network once per ray and broadcast its outputs over samples.
+        directions_per_ray = directions[..., 0, :]
+        if self.use_viewing_dir_obj_rgb:
+            directions_encoded_per_ray = directions_encoded.view(
+                *outputs_shape, -1
+            )[..., 0, :]
+        else:
+            directions_encoded_per_ray = self.direction_encoding(directions_per_ray)
+        medium_base_out = self.medium_mlp(directions_encoded_per_ray)
+        medium_base_out = medium_base_out.unsqueeze(-2).expand(
+            *outputs_shape, medium_base_out.shape[-1]
+        )
 
         # different activations for different outputs
         medium_rgb = (

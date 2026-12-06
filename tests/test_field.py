@@ -138,4 +138,89 @@ class TestSeathruField:
         loss.backward()
 
         assert torch.isfinite(loss)
+        assert field.hash_map is not None
         assert field.hash_map.hash_table.grad is not None
+
+    @pytest.mark.parametrize("use_viewing_dir_obj_rgb", (False, True))
+    def test_medium_network_is_raywise_and_gradient_equivalent(
+        self, ray_samples, use_viewing_dir_obj_rgb
+    ):
+        """Raywise medium evaluation matches repeated per-sample evaluation."""
+        field = SeathruField(
+            aabb=torch.Tensor([[-1, -1, -1], [1, 1, 1]]),
+            num_levels=2,
+            min_res=4,
+            max_res=8,
+            log2_hashmap_size=4,
+            features_per_level=2,
+            num_layers=2,
+            hidden_dim=8,
+            bottleneck_dim=4,
+            num_layers_colour=2,
+            hidden_dim_colour=8,
+            num_layers_medium=2,
+            hidden_dim_medium=8,
+            implementation="torch",
+            use_viewing_dir_obj_rgb=use_viewing_dir_obj_rgb,
+        )
+        _, embedding = field.get_density(ray_samples)
+        outputs = field.get_outputs(ray_samples, embedding)
+        actual = sum(
+            outputs[name].sum()
+            for name in (
+                SeathruHeadNames.MEDIUM_RGB,
+                SeathruHeadNames.MEDIUM_BS,
+                SeathruHeadNames.MEDIUM_ATTN,
+            )
+        )
+        actual_grads = torch.autograd.grad(
+            actual, tuple(field.medium_mlp.parameters()), retain_graph=True
+        )
+
+        directions = ray_samples.frustums.directions
+        flat_encoded = field.direction_encoding(directions.reshape(-1, 3))
+        per_sample = field.medium_mlp(flat_encoded).view(*directions.shape[:-1], 9)
+        expected = (
+            field.colour_activation(per_sample[..., :3]).sum()
+            + field.sigma_activation(
+                per_sample[..., 3:6] + field.medium_density_bias
+            ).sum()
+            + field.sigma_activation(
+                per_sample[..., 6:] + field.medium_density_bias
+            ).sum()
+        )
+        expected_grads = torch.autograd.grad(
+            expected, tuple(field.medium_mlp.parameters())
+        )
+
+        torch.testing.assert_close(actual, expected)
+        for actual_grad, expected_grad in zip(actual_grads, expected_grads):
+            torch.testing.assert_close(actual_grad, expected_grad)
+
+    def test_native_nerf_encoding_backpropagates(self, ray_samples):
+        field = SeathruField(
+            aabb=torch.Tensor([[-1, -1, -1], [1, 1, 1]]),
+            num_levels=2,
+            min_res=4,
+            max_res=8,
+            log2_hashmap_size=4,
+            features_per_level=2,
+            num_layers=2,
+            hidden_dim=8,
+            bottleneck_dim=4,
+            num_layers_colour=2,
+            hidden_dim_colour=8,
+            num_layers_medium=2,
+            hidden_dim_medium=8,
+            implementation="torch",
+            position_encoding_type="nerf",
+            nerf_encoding_levels=6,
+        )
+        density, _ = field.get_density(ray_samples)
+        density.sum().backward()
+
+        assert field.hash_map is None
+        assert any(
+            parameter.grad is not None
+            for parameter in field.object_mlp_base_mlp.parameters()
+        )

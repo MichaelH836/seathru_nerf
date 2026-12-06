@@ -188,3 +188,59 @@ seathru_method_lite_legacy_cuda = MethodSpecification(
     ),
     description="Low-memory PyTorch SeaThru-NeRF Lite for legacy CUDA GPUs.",
 )
+
+
+def _cpu_method_config() -> TrainerConfig:
+    """Create the standalone, CPU-only SeaThru-NeRF profile."""
+    config = deepcopy(seathru_method_lite.config)
+    config.method_name = "seathru-nerf-cpu"
+    config.machine.device_type = "cpu"
+    config.mixed_precision = False
+
+    datamanager = config.pipeline.datamanager
+    datamanager.camera_res_scale_factor = 0.5
+    datamanager.train_num_rays_per_batch = 128
+    datamanager.eval_num_rays_per_batch = 256
+    datamanager.images_on_gpu = False
+    if hasattr(datamanager, "cache_images_type"):
+        setattr(datamanager, "cache_images_type", "uint8")
+
+    model = config.pipeline.model
+    model.implementation = "torch"
+    model.position_encoding_type = "hash"
+    model.nerf_encoding_levels = 6
+    model.eval_num_rays_per_chunk = 256
+    model.num_levels = 12
+    model.max_res = 1024
+    model.log2_hashmap_size = 16
+    model.hidden_dim = 32
+    model.bottleneck_dim = 16
+    model.hidden_dim_colour = 32
+    model.hidden_dim_medium = 32
+    model.num_nerf_samples_per_ray = 24
+    model.num_proposal_samples_per_ray = (64, 32)
+    model.num_proposal_iterations = 2
+    model.proposal_net_args_list = [
+        {
+            "hidden_dim": 8,
+            "log2_hashmap_size": 14,
+            "num_levels": 4,
+            "max_res": 128,
+            "use_linear": False,
+        },
+        {
+            "hidden_dim": 8,
+            "log2_hashmap_size": 14,
+            "num_levels": 4,
+            "max_res": 256,
+            "use_linear": False,
+        },
+    ]
+    config.viewer.num_rays_per_chunk = 256
+    return config
+
+
+seathru_method_cpu = MethodSpecification(
+    config=_cpu_method_config(),
+    description="CPU-optimised SeaThru-NeRF with reduced memory requirements.",
+)

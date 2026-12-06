@@ -61,6 +61,7 @@ compatible CUDA GPU.
 | ------------------- | ------------- | ------ | ------- |
 | `seathru-nerf`      | Larger model  | ~23 GB | Best    |
 | `seathru-nerf-lite` | Smaller model | ~7 GB  | Good    |
+| `seathru-nerf-cpu`  | CPU-focused, reduced-memory model | Not measured | Not measured |
 
 While the `seathru-nerf` method was primarily used for development and testing,
 the `seathru-nerf-lite` method still produces impressive and sharp results.
@@ -95,6 +96,58 @@ installing Nerfstudio:
 ```bash
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ```
+
+### CPU-optimised method
+
+The separately registered `seathru-nerf-cpu` method keeps the original
+`seathru-nerf` and Lite configurations unchanged. It uses native PyTorch
+components, disables mixed precision, selects the CPU explicitly, and starts
+with 128 training rays, 256 evaluation rays, 24 final samples, and proposal
+sample counts of 64 and 32. The object hash grid uses 12 levels, a maximum
+resolution of 1024, and a `2^16` table; the object and medium hidden dimensions
+are 32 with a 16-dimensional bottleneck. Images stay on the CPU and are loaded
+at half resolution; if the installed Nerfstudio data manager exposes
+`cache_images_type`, the method selects uint8. Nerfstudio 0.3.4 has no cache
+dtype setting, so its CPU-side image behavior is retained. Evaluation and viewer
+chunks are limited to 256 rays. Only the position encoding and resource profile
+change: the underwater attenuation, backscatter, and clear-scene (`J`) rendering
+equations remain the original SeaThru equations.
+
+```bash
+ns-train seathru-nerf-cpu colmap --data <path_to_dataset> --images-path images_wb
+```
+
+For the optional six-frequency native Fourier encoding, override
+`pipeline.model.position_encoding_type` to `nerf`. Hash encoding remains the
+default. Sample-count and proposal-network experiments can be made through
+Nerfstudio config overrides; for a single proposal iteration, the proposal
+sample list must contain one entry. Use the same dataset split, random seed,
+training iterations, and evaluation procedure for each comparison. The
+standard data manager does not expose a progressive-resolution schedule, so
+this method uses a fixed half-resolution input rather than silently changing
+resolution during training.
+
+#### Benchmark status
+
+The quality and performance target (within 1 dB PSNR and 0.02 SSIM of the
+baseline) has **not been verified**. No benchmark dataset or validation
+checkpoints are included in this repository, and the current execution
+environment does not have PyTorch, Nerfstudio, or the test dependencies
+installed. Recording measurements without those would be misleading. Run the
+baseline, CPU hash, CPU Fourier, single-proposal, and 16/24/32-final-sample
+variants on the same scene before making a quality or speed claim. Track
+process peak RAM and wall time, derive rays/second from the same timed training
+interval, and record validation PSNR, SSIM, LPIPS, depth quality, and clear-scene
+(`J`) quality.
+
+| Variant | Peak RAM | Training time | Rays/sec | PSNR | SSIM | LPIPS | Depth quality | Clear-scene (`J`) quality |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Original `seathru-nerf` | Not run | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| `seathru-nerf-cpu` (hash, 24 samples) | Not run | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| `seathru-nerf-cpu` (Fourier, 24 samples) | Not run | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| CPU single proposal / 16 final samples | Not run | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| CPU single proposal / 24 final samples | Not run | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| CPU single proposal / 32 final samples | Not run | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
 
 ## Installation
 
