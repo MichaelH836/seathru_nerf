@@ -4,30 +4,16 @@ Installation
 ============
 
 This repository is built upon the `nerfstudio <https://github.com/nerfstudio-project/nerfstudio/>`_
-library. This library has a few requirements, with the most important being having access
-to a CUDA compatible GPU. Furthermore, for full functionality, it needs `colmap <https://colmap.github.io/>`_,
-`ffmpeg <https://ffmpeg.org/>`_ and `tinycuda-nn <https://github.com/NVlabs/tiny-cuda-nn>`_.
-Those requirements might be a bit tricky to install and the installation is system dependent.
-The easiest way to install them is to follow the instructions `here <https://docs.nerf.studio/en/latest/quickstart/installation.html>`__
-up to the point of actually installing nerfstudio.
-
-For this approach, I extended the nerfstudio library. Therefore please install my fork of
-nerfstudio available `here <https://github.com/acse-pms122/nerfstudio_dev>`__. This can be
-done via:
+library. For full functionality, it needs `colmap <https://colmap.github.io/>`_
+and `ffmpeg <https://ffmpeg.org/>`_. Its low-memory training profiles use
+PyTorch encodings and MLPs and do not require tiny-cuda-nn or CUDA extensions.
+Install Nerfstudio following its `installation instructions <https://docs.nerf.studio/en/latest/quickstart/installation.html>`__.
+Then install this repository:
 
 .. code-block:: bash
 
-    git clone https://github.com/acse-pms122/nerfstudio_dev.git
-    cd nerfstudio_dev
-    pip install -e .
-
-Then, clone this repository and install it via:
-
-.. code-block:: bash
-
-    cd ..
-    git clone https://github.com/ese-msc-2022/irp-pms122.git
-    cd irp-pms122
+    git clone https://github.com/AkerBP/seathru_nerf.git
+    cd seathru_nerf
     pip install -e .
 
 Then, install the command line completion via:
@@ -40,7 +26,7 @@ To check the installation, type:
 
 .. code-block:: bash
 
-    ns-train seathru-nerf --help
+    seathru-train --help
 
 If you see the help message, you are good to go! 🚀🚀🚀
 
@@ -48,8 +34,36 @@ If you see the help message, you are good to go! 🚀🚀🚀
 Requirements
 ************
 
-This implementation requires a GPU with a CUDA copatible driver. There are two model configurations as summarised
-in the following table:
+Use ``seathru-train`` to select a compatible CUDA GPU automatically or fall
+back to CPU:
+
+.. code-block:: bash
+
+    seathru-train --device auto colmap --data <path_to_dataset> --images-path images_wb
+
+The CPU and legacy-GPU profiles reduce ray batches, sampling, and network
+capacity to lower memory use. They preserve the SeaThru rendering equations,
+but their smaller models may affect reconstruction quality. A GTX 970M needs a
+proprietary driver and a PyTorch CUDA build containing ``sm_50`` or ``sm_52``
+kernels; newer builds may not support Maxwell. No tiny-cuda-nn extension or
+CUDA extension build is needed for these profiles.
+
+For a CPU-only PyTorch installation, install the CPU wheels before installing
+Nerfstudio:
+
+.. code-block:: bash
+
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+For example, install PyTorch 2.2.2 with CUDA 11.8, then confirm that its build
+contains Maxwell-compatible kernels before training:
+
+.. code-block:: bash
+
+    pip install torch==2.2.2+cu118 torchvision==0.17.2+cu118 --extra-index-url https://download.pytorch.org/whl/cu118
+    python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_arch_list())"
+
+The original model configurations are summarised in the following table:
 
 .. list-table::
    :header-rows: 1

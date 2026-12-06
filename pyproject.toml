@@ -16,6 +16,9 @@ dependencies = [
     "sphinxcontrib-video"
 ]
 
+[project.scripts]
+seathru-train = "seathru.cli:main"
+
 
 [tool.setuptools.packages.find]
 include = ["seathru*"]
@@ -51,3 +54,5 @@ ignore = [
 [project.entry-points.'nerfstudio.method_configs']
 seathru = "seathru.seathru_config:seathru_method"
 seathru2 = "seathru.seathru_config:seathru_method_lite"
+seathru-lite-cpu = "seathru.seathru_config:seathru_method_lite_cpu"
+seathru-lite-legacy-cuda = "seathru.seathru_config:seathru_method_lite_legacy_cuda"

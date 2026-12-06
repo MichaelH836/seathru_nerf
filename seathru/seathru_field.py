@@ -14,12 +14,6 @@ from nerfstudio.field_components.spatial_distortions import SpatialDistortion
 
 from seathru.seathru_fieldheadnames import SeathruHeadNames
 
-try:
-    import tinycudann as tcnn  # noqa
-except ImportError:
-    print("tinycudann is not installed! Please install it for faster training.")
-
-
 class SeathruField(Field):
     """Field for Seathru-NeRF. Default configuration is the big model.
 
@@ -39,7 +33,7 @@ class SeathruField(Field):
         num_layers_medium: number of hidden layers for medium MLP
         hidden_dim_medium: dimension of hidden layers for medium MLP
         spatial_distortion: spatial distortion to apply to the scene
-        implementation: implementation of the base mlp (tcnn or torch)
+        implementation: PyTorch implementation of the encodings and MLPs
         use_viewing_dir_obj_rgb: whether to use viewing direction in object rgb MLP
         object_density_bias: bias for object density
         medium_density_bias: bias for medium density
@@ -63,7 +57,7 @@ class SeathruField(Field):
         num_layers_medium: int = 2,
         hidden_dim_medium: int = 128,
         spatial_distortion: Optional[SpatialDistortion] = None,
-        implementation: Literal["tcnn", "torch"] = "tcnn",
+        implementation: Literal["torch"] = "torch",
         use_viewing_dir_obj_rgb: bool = False,
         object_density_bias: float = 0.0,
         medium_density_bias: float = 0.0,

@@ -69,8 +69,8 @@ class SeathruModelConfig(ModelConfig):
     """Number of hidden layers for medium MLP."""
     hidden_dim_medium: int = 128
     """Dimension of hidden layers for medium MLP."""
-    implementation: Literal["tcnn", "torch"] = "tcnn"
-    """Implementation of the MLPs (tcnn or torch)."""
+    implementation: Literal["torch"] = "torch"
+    """PyTorch implementation of the encoding and MLPs."""
     use_viewing_dir_obj_rgb: bool = False
     """Whether to use viewing direction in object rgb MLP."""
     object_density_bias: float = 0.0

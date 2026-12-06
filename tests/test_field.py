@@ -112,3 +112,30 @@ class TestSeathruField:
             assert outputs[SeathruHeadNames.MEDIUM_RGB].shape == torch.Size([1, 3, 3])
             assert outputs[SeathruHeadNames.MEDIUM_BS].shape == torch.Size([1, 3, 3])
             assert outputs[SeathruHeadNames.MEDIUM_ATTN].shape == torch.Size([1, 3, 3])
+
+    def test_pytorch_backend_backpropagates_on_cpu(self, ray_samples):
+        """The CPU backend supports forward and backward passes without TCNN."""
+        field = SeathruField(
+            aabb=torch.Tensor([[-1, -1, -1], [1, 1, 1]]),
+            num_levels=2,
+            min_res=4,
+            max_res=8,
+            log2_hashmap_size=4,
+            features_per_level=2,
+            num_layers=2,
+            hidden_dim=8,
+            bottleneck_dim=4,
+            num_layers_colour=2,
+            hidden_dim_colour=8,
+            num_layers_medium=2,
+            hidden_dim_medium=8,
+            implementation="torch",
+        ).cpu()
+
+        density, embedding = field.get_density(ray_samples)
+        outputs = field.get_outputs(ray_samples, embedding)
+        loss = density.mean() + sum(value.mean() for value in outputs.values())
+        loss.backward()
+
+        assert torch.isfinite(loss)
+        assert field.hash_map.hash_table.grad is not None

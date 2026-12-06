@@ -53,14 +53,48 @@ The main difference compared to the [official implementation](https://github.com
 
 ## Requirements
 
-This implementation requires a GPU with a CUDA copatible driver. There are two model configurations as summarised in the following table:
+The standard methods are intended for CUDA GPUs. The PyTorch implementation also
+supports CPU execution; see the low-memory setup below for machines without a
+compatible CUDA GPU.
 
 | Method              | Description   | Memory | Quality |
 | ------------------- | ------------- | ------ | ------- |
 | `seathru-nerf`      | Larger model  | ~23 GB | Best    |
 | `seathru-nerf-lite` | Smaller model | ~7 GB  | Good    |
 
-While the `seathru-nerf` method was primarily used for development and testing, the `seathru-nerf-lite` method still produces impressive and sharp results. If you happen to run into a `CUDA_OUT_MEMORY_ERROR` it is a sign that the available VRAM on the GPU is not enough. You can either use the smaller model, decrease the batch size, do both or upgrade to a better GPU.
+While the `seathru-nerf` method was primarily used for development and testing,
+the `seathru-nerf-lite` method still produces impressive and sharp results.
+Its PyTorch path avoids the tiny-cuda-nn extension.
+
+### CPU and legacy CUDA GPUs
+
+`seathru-train` selects CUDA only when both the driver and the installed PyTorch
+build support the detected GPU architecture. Otherwise it falls back to CPU.
+It uses a reduced-memory Lite profile with smaller ray batches, fewer samples,
+and narrower hash-grid/MLP networks. The SeaThru rendering equations and losses
+are unchanged. These smaller settings trade reconstruction capacity and
+training speed for lower resource use; matching the original results is not
+guaranteed, especially on CPU.
+
+```bash
+seathru-train --device auto colmap --data <path_to_dataset> --images-path images_wb
+```
+
+Use `--device cpu` to force CPU execution, or `--device cuda` to require a
+compatible CUDA GPU. To run the original Lite profile instead, use
+`ns-train seathru-nerf-lite` and select the machine device explicitly.
+
+For a Maxwell GTX 970M, install a PyTorch CUDA build that includes `sm_50` or
+`sm_52` support (for example, PyTorch 2.2.2 with CUDA 11.8), and use a
+proprietary NVIDIA driver that supports the card. Newer PyTorch builds may
+omit Maxwell kernels; the launcher detects that case and uses CPU instead.
+Neither CPU nor legacy-GPU profiles require tiny-cuda-nn or compiling CUDA
+extensions. For a CPU-only PyTorch installation, install its CPU wheels before
+installing Nerfstudio:
+
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+```
 
 ## Installation
 
@@ -70,7 +104,7 @@ This repository provides a custom method for the [nerfstudio library](https://do
 Then, clone this repository and install it via:
 
 ```bash
-git clone https://github.com/psetinek/seathru_nerf.git
+git clone https://github.com/AkerBP/seathru_nerf.git
 cd seathru_nerf
 pip install -e .
 ```

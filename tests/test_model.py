@@ -7,6 +7,7 @@ from nerfstudio.model_components.ray_samplers import ProposalNetworkSampler
 
 from seathru.seathru_model import SeathruModel, SeathruModelConfig
 from seathru.seathru_field import SeathruField
+from seathru.seathru_config import seathru_method_lite_cpu
 
 
 class TestSeathruModel:
@@ -69,6 +70,20 @@ class TestSeathruModel:
         assert len(model.proposal_networks) > 0
         # check if proposal sampler is initialized
         assert isinstance(model.proposal_sampler, ProposalNetworkSampler)
+
+    def test_low_memory_cpu_profile_forward(self, ray_bundle):
+        """The reduced CPU profile can render a batch without CUDA extensions."""
+        config = seathru_method_lite_cpu.config.pipeline.model
+        model = SeathruModel(
+            config=config,
+            scene_box=SceneBox(torch.Tensor([[-1, -1, -1], [1, 1, 1]])),
+            num_train_data=1,
+        )
+
+        outputs = model.get_outputs(ray_bundle)
+
+        assert outputs["rgb"].shape == torch.Size([3, 3])
+        assert torch.isfinite(outputs["rgb"]).all()
 
     def test_get_param_groups(self, model):
         """Test whether we can retreive parameter lists with get_param_groups function."""

@@ -1,3 +1,6 @@
+from copy import deepcopy
+from typing import Literal
+
 from nerfstudio.engine.trainer import TrainerConfig
 from nerfstudio.plugins.types import MethodSpecification
 from nerfstudio.pipelines.base_pipeline import VanillaPipelineConfig
@@ -60,7 +63,7 @@ seathru_method_lite = MethodSpecification(
         steps_per_eval_batch=500,
         steps_per_save=2000,
         max_num_iterations=50000,
-        mixed_precision=True,
+        mixed_precision=False,
         pipeline=VanillaPipelineConfig(
             datamanager=VanillaDataManagerConfig(
                 dataparser=NerfstudioDataParserConfig(),
@@ -73,6 +76,7 @@ seathru_method_lite = MethodSpecification(
                 num_proposal_samples_per_ray=(256, 128),
                 max_res=2048,
                 log2_hashmap_size=19,
+                implementation="torch",
                 hidden_dim=64,
                 bottleneck_dim=31,
                 hidden_dim_colour=64,
@@ -120,4 +124,67 @@ seathru_method_lite = MethodSpecification(
         vis="viewer",
     ),
     description="Light SeaThru-NeRF for underwater scenes.",
+)
+
+
+def _low_memory_lite_method(
+    method_name: str, device_type: Literal["cpu", "cuda"], train_rays: int
+) -> TrainerConfig:
+    """Create a small-batch, pure-PyTorch variant of the lite method."""
+    config = deepcopy(seathru_method_lite.config)
+    config.method_name = method_name
+    config.machine.device_type = device_type
+    config.mixed_precision = False
+
+    datamanager = config.pipeline.datamanager
+    datamanager.train_num_rays_per_batch = train_rays
+    datamanager.eval_num_rays_per_batch = min(train_rays, 64)
+
+    model = config.pipeline.model
+    model.implementation = "torch"
+    model.eval_num_rays_per_chunk = 256
+    model.num_levels = 12
+    model.log2_hashmap_size = 17
+    model.hidden_dim = 32
+    model.bottleneck_dim = 15
+    model.hidden_dim_colour = 32
+    model.hidden_dim_medium = 32
+    model.num_proposal_samples_per_ray = (64, 32)
+    model.num_nerf_samples_per_ray = 32
+    model.proposal_net_args_list = [
+        {
+            "hidden_dim": 8,
+            "log2_hashmap_size": 14,
+            "num_levels": 4,
+            "max_res": 128,
+            "use_linear": False,
+        },
+        {
+            "hidden_dim": 8,
+            "log2_hashmap_size": 14,
+            "num_levels": 4,
+            "max_res": 256,
+            "use_linear": False,
+        },
+    ]
+    config.viewer.num_rays_per_chunk = 256
+    return config
+
+
+seathru_method_lite_cpu = MethodSpecification(
+    config=_low_memory_lite_method(
+        method_name="seathru-nerf-lite-cpu",
+        device_type="cpu",
+        train_rays=64,
+    ),
+    description="Low-memory, CPU-compatible SeaThru-NeRF Lite.",
+)
+
+seathru_method_lite_legacy_cuda = MethodSpecification(
+    config=_low_memory_lite_method(
+        method_name="seathru-nerf-lite-legacy-cuda",
+        device_type="cuda",
+        train_rays=128,
+    ),
+    description="Low-memory PyTorch SeaThru-NeRF Lite for legacy CUDA GPUs.",
 )
